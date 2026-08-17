@@ -45,6 +45,11 @@ class UserService:
         async with UnitOfWork(self._session_factory) as uow:
             return await uow.users.get_all()
 
+    async def get_admin_tg_ids(self) -> set[int]:
+        """Get Telegram IDs of all users flagged as admin in the database."""
+        async with UnitOfWork(self._session_factory) as uow:
+            return {user.telegram_id for user in await uow.users.get_admins()}
+
     async def get_banned(self) -> list[User]:
         """Get all banned users."""
         async with UnitOfWork(self._session_factory) as uow:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.core.enums import PaymentMethod, PaymentStatus
@@ -27,6 +27,5 @@ class Payment(Base, IdMixin, CreatedAtMixin, UpdatedAtMixin):
         nullable=False,
         server_default=PaymentStatus.PENDING,
     )
-    provider_ref: Mapped[str | None] = mapped_column(String(255))
-    pay_url: Mapped[str | None] = mapped_column(Text)
+    screenshot_file_id: Mapped[str | None] = mapped_column(String(255))
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

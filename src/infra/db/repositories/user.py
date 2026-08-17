@@ -43,6 +43,13 @@ class UserRepository:
         )
         return list(result.scalars().all())
 
+    async def get_admins(self) -> list[User]:
+        """Get all users with the admin flag."""
+        result = await self._session.execute(
+            select(User).where(User.is_admin)
+        )
+        return list(result.scalars().all())
+
     async def add(self, tg_id: int, username: str | None) -> User:
         """Add a new user to the database."""
         user = User(telegram_id=tg_id, username=username)

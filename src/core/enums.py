@@ -2,15 +2,16 @@ from enum import StrEnum
 
 
 class PaymentMethod(StrEnum):
-    BITCOIN = "bitcoin"
     USDT = "usdt"
     SKRILL = "skrill"
-    STRIPE = "stripe"
+    CARD = "card"
 
 
 class PaymentStatus(StrEnum):
     PENDING = "pending"
+    REVIEW = "review"
     PAID = "paid"
+    REJECTED = "rejected"
     REFUNDED = "refunded"
     FAILED = "failed"
     EXPIRED = "expired"

@@ -12,7 +12,6 @@ if TYPE_CHECKING:
 from src.core.enums import PaymentMethod, PaymentStatus
 from src.core.exceptions import PaymentNotFound, PlanNotFound, UserNotFound
 from src.infra.db.uow import UnitOfWork
-from src.providers.protocol import PaymentProvider
 from src.services.subscription import SubscriptionService
 
 
@@ -21,11 +20,17 @@ class PaymentService:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         subscription_service: SubscriptionService,
-        providers: dict[PaymentMethod, PaymentProvider],
     ):
         self._session_factory = session_factory
         self._sub_service = subscription_service
-        self._providers = providers
+
+    async def get_by_id(self, payment_id: int) -> Payment:
+        """Get a payment by its ID."""
+        async with UnitOfWork(self._session_factory) as uow:
+            payment = await uow.payments.get_by_id(payment_id)
+            if not payment:
+                raise PaymentNotFound(f"Payment with id {payment_id} not found")
+            return payment
 
     async def create(
         self,
@@ -33,14 +38,7 @@ class PaymentService:
         plan_id: int,
         method: PaymentMethod,
     ) -> Payment:
-        """Create a pending payment for a user and plan.
-
-        Returns the created payment with the provider's invoice URL.
-        """
-        provider = self._providers.get(method)
-        if provider is None:
-            raise ValueError(f"Unsupported payment method: {method}")
-
+        """Create a pending manual payment that awaits a screenshot."""
         async with UnitOfWork(self._session_factory) as uow:
             user = await uow.users.get_by_id(user_id)
             if not user:
@@ -49,32 +47,33 @@ class PaymentService:
             if not plan:
                 raise PlanNotFound(f"Plan with id {plan_id} not found")
 
-            payment = await uow.payments.add(
+            return await uow.payments.add(
                 user_id=user.id,
                 plan_id=plan.id,
                 amount_usd=plan.price_usd,
                 method=method,
             )
-            invoice = await provider.create_invoice(
-                amount_usd=plan.price_usd,
-                method=method,
-                order_id=str(payment.id),
-            )
-            payment.provider_ref = invoice.provider_ref
-            payment.pay_url = invoice.pay_url
+
+    async def submit_screenshot(self, payment_id: int, file_id: str) -> Payment:
+        """Attach a screenshot and move the payment to admin review."""
+        async with UnitOfWork(self._session_factory) as uow:
+            payment = await uow.payments.get_by_id(payment_id)
+            if not payment:
+                raise PaymentNotFound(f"Payment with id {payment_id} not found")
+            payment.screenshot_file_id = file_id
+            payment.status = PaymentStatus.REVIEW
             return payment
 
-    async def confirm(self, provider_ref: str) -> Subscription | None:
-        """Confirm a paid payment and activate the subscription.
+    async def approve(self, payment_id: int) -> Subscription | None:
+        """Approve a payment and activate the subscription.
 
         Idempotent: if the payment is already ``PAID``, does nothing and
-        returns ``None``, so a duplicate webhook never extends the
-        subscription twice.
+        returns ``None`` so the admin is never called twice.
         """
         async with UnitOfWork(self._session_factory) as uow:
-            payment = await uow.payments.get_by_provider_ref(provider_ref)
+            payment = await uow.payments.get_by_id(payment_id)
             if not payment:
-                raise PaymentNotFound(f"Payment with ref {provider_ref} not found")
+                raise PaymentNotFound(f"Payment with id {payment_id} not found")
             if payment.status == PaymentStatus.PAID:
                 return None
 
@@ -93,23 +92,15 @@ class PaymentService:
             payment.subscription_id = sub.id
             return sub
 
-    async def set_status(
-        self,
-        provider_ref: str,
-        status: PaymentStatus,
-    ) -> Payment:
-        """Update payment status from an IPN webhook.
-
-        Idempotent: a payment that is already ``PAID`` is never
-        overwritten by a late status notification.
-        """
+    async def reject(self, payment_id: int) -> Payment:
+        """Reject a payment. A paid payment is never overwritten."""
         async with UnitOfWork(self._session_factory) as uow:
-            payment = await uow.payments.get_by_provider_ref(provider_ref)
+            payment = await uow.payments.get_by_id(payment_id)
             if not payment:
-                raise PaymentNotFound(f"Payment with ref {provider_ref} not found")
+                raise PaymentNotFound(f"Payment with id {payment_id} not found")
             if payment.status == PaymentStatus.PAID:
                 return payment
-            payment.status = status
+            payment.status = PaymentStatus.REJECTED
             return payment
 
     async def get_by_user(self, user_id: int) -> list[Payment]:

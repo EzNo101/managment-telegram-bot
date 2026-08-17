@@ -18,13 +18,6 @@ class PaymentRepository:
         )
         return result.scalar_one_or_none()
 
-    async def get_by_provider_ref(self, provider_ref: str) -> Payment | None:
-        """Get a payment by the external provider reference."""
-        result = await self._session.execute(
-            select(Payment).where(Payment.provider_ref == provider_ref)
-        )
-        return result.scalar_one_or_none()
-
     async def get_by_user(self, user_id: int) -> list[Payment]:
         """Get all payments for a user, newest first."""
         result = await self._session.execute(
@@ -50,7 +43,6 @@ class PaymentRepository:
         plan_id: int,
         amount_usd: int,
         method: PaymentMethod,
-        provider_ref: str | None = None,
     ) -> Payment:
         """Add a new payment."""
         payment = Payment(
@@ -58,7 +50,6 @@ class PaymentRepository:
             plan_id=plan_id,
             amount_usd=amount_usd,
             method=method,
-            provider_ref=provider_ref,
         )
         self._session.add(payment)
         await self._session.flush()

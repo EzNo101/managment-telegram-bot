@@ -1,19 +1,24 @@
 import time
 
-from aiogram import Router
+from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
-from aiogram.filters import Command
-from aiogram.types import Message
+from aiogram.filters import Command, or_f
+from aiogram.types import CallbackQuery, Message
 
-from src.core.exceptions import PlanNotFound, UserNotFound
+from src.core.exceptions import PaymentNotFound, PlanNotFound, UserNotFound
+from src.services.invite_link import InviteLinkService
+from src.services.payment import PaymentService
 from src.services.plan import PlanService
 from src.services.user import UserService
 
 
 def register_admin_handlers(
     router: Router,
+    bot: Bot,
     user_service: UserService,
     plan_service: PlanService,
+    payment_service: PaymentService,
+    invite_link_service: InviteLinkService,
 ) -> None:
     async def _is_admin(message: Message) -> bool:
         user = message.from_user
@@ -31,6 +36,9 @@ def register_admin_handlers(
             "/adminplans - list plans with ids\n"
             "/addplan <price_cents> <days> - add a plan\n"
             "/delplan <plan_id> - delete a plan\n"
+            "\nPayments:\n"
+            "Approve / reject screenshots from the review messages "
+            "(✅ Approve / ❌ Reject buttons)\n"
             "\nGroup moderation:\n"
             "/ban (reply) [+ days] - kick from group + is_banned in DB\n"
             "/ban @username [+ days] - ban by username\n"
@@ -203,3 +211,77 @@ def register_admin_handlers(
         await message.chat.ban(target, until_date=until_date)
         await user_service.ban_or_create(target, username)
         await message.answer(f"Banned user {target} for {days} days.")
+
+    @router.callback_query(or_f(F.data.startswith("approve:"), F.data.startswith("reject:")))
+    async def cb_review(callback: CallbackQuery) -> None:
+        if callback.from_user is None:
+            return
+        if not await user_service.is_admin(callback.from_user.id):
+            await callback.answer("You are not an admin.", show_alert=True)
+            return
+        if callback.data is None:
+            return
+        action, payment_id = callback.data.split(":")
+        try:
+            payment_id = int(payment_id)
+        except ValueError:
+            return
+        message = callback.message
+        if message is None:
+            return
+
+        try:
+            if action == "approve":
+                await _approve_payment(callback, message, payment_id)
+            else:
+                await _reject_payment(callback, message, payment_id)
+        except PaymentNotFound:
+            await callback.answer("Payment not found.", show_alert=True)
+            return
+
+    async def _approve_payment(
+        callback: CallbackQuery,
+        message: Message,
+        payment_id: int,
+    ) -> None:
+        sub = await payment_service.approve(payment_id)
+        if sub is None:
+            await callback.answer("This payment is already approved.", show_alert=True)
+            return
+        payment = await payment_service.get_by_id(payment_id)
+        user = await user_service.get_by_id(payment.user_id)
+        link = await invite_link_service.grant(payment.user_id, user.telegram_id, sub.id)
+        await bot.send_message(
+            user.telegram_id,
+            f"✅ Payment approved! Your access to the VIP channel:\n{link.url}",
+        )
+        await _finish_review_message(message, "✅ Approved", payment_id)
+        await callback.answer("Payment approved, invite sent.")
+
+    async def _reject_payment(
+        callback: CallbackQuery,
+        message: Message,
+        payment_id: int,
+    ) -> None:
+        payment = await payment_service.reject(payment_id)
+        user = await user_service.get_by_id(payment.user_id)
+        await bot.send_message(
+            user.telegram_id,
+            "❌ Unfortunately your payment was rejected.\n"
+            "If you think this is a mistake, contact the admin.",
+        )
+        await _finish_review_message(message, "❌ Rejected", payment_id)
+        await callback.answer("Payment rejected.")
+
+    async def _finish_review_message(
+        message: Message,
+        status_label: str,
+        payment_id: int,
+    ) -> None:
+        caption = message.caption or message.text or ""
+        if f"Payment {payment_id}" not in caption:
+            caption = f"#{payment_id} {status_label}\n" + caption
+        await message.edit_caption(
+            caption=caption,
+            reply_markup=None,
+        )

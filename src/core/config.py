@@ -14,25 +14,11 @@ class Settings(BaseSettings):
     # Basic admins
     ADMIN_IDS: list[int]
 
-    # NOWPayments
-    NOWPAYMENTS_API_KEY: str
-    NOWPAYMENTS_IPN_SECRET: str
-    NOWPAYMENTS_WEBHOOK_URL: str
-
-    # Skrill
-    SKRILL_PAY_TO_EMAIL: str = ""
-    SKRILL_MERCHANT_ID: str = ""
-    SKRILL_SECRET_WORD: str = ""
-    SKRILL_WEBHOOK_URL: str = ""
-    SKRILL_RETURN_URL: str = ""
-    SKRILL_CANCEL_URL: str = ""
-
-    # Stripe
-    STRIPE_SECRET_KEY: str = ""
-    STRIPE_WEBHOOK_SECRET: str = ""
-    STRIPE_WEBHOOK_URL: str = ""
-    STRIPE_SUCCESS_URL: str = ""
-    STRIPE_CANCEL_URL: str = ""
+    # Manual payments: payment method value -> account details shown to the user
+    # (e.g. wallet address / email / card). Methods are enabled only if listed here.
+    # Example (JSON in .env):
+    #   PAYMENT_DETAILS={"usdt": "USDT TRC20: TJ...xyz", "skrill": "Skrill: pay@me.com"}
+    PAYMENT_DETAILS: dict[str, str] = {}
 
     # Private channel
     CHANNEL_ID: int

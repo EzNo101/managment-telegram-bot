@@ -18,29 +18,36 @@ def plans_keyboard(plans: list[Plan]) -> InlineKeyboardMarkup:
     return kb.as_markup()
 
 
-def pay_keyboard(url: str) -> InlineKeyboardMarkup:
+def method_keyboard(plan_id: int, methods: list[PaymentMethod]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    kb.button(text="💳 Pay now", url=url)
+
+    for method in methods:
+        kb.button(
+            text=_METHOD_LABELS.get(method, method.value),
+            callback_data=f"pay:{plan_id}:{method.value}",
+        )
+    kb.adjust(1)
+
+    return kb.as_markup()
+
+
+def admin_review_keyboard(payment_id: int) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(
+        text="✅ Approve",
+        callback_data=f"approve:{payment_id}",
+    )
+    kb.button(
+        text="❌ Reject",
+        callback_data=f"reject:{payment_id}",
+    )
+    kb.adjust(2)
+
     return kb.as_markup()
 
 
 _METHOD_LABELS = {
-    PaymentMethod.BITCOIN: "₿ Bitcoin (BTC)",
     PaymentMethod.USDT: "💵 USDT (TRC20)",
-    PaymentMethod.SKRILL: "💸 Skrill",
-    PaymentMethod.STRIPE: "💳 Card · Google Pay · Apple Pay · PayPal",
+    PaymentMethod.SKRILL: "💸 Skrill · Neteller",
+    PaymentMethod.CARD: "💳 Card / Bank",
 }
-
-
-def method_keyboard(plan_id: int, methods: set[PaymentMethod]) -> InlineKeyboardMarkup:
-    kb = InlineKeyboardBuilder()
-
-    for method in PaymentMethod:
-        if method in methods:
-            kb.button(
-                text=_METHOD_LABELS.get(method, method.value),
-                callback_data=f"pay:{plan_id}:{method.name.lower()}",
-            )
-    kb.adjust(1)
-
-    return kb.as_markup()
